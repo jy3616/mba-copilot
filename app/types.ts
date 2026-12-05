@@ -3,6 +3,7 @@
 export interface Message {
   role: 'user' | 'assistant';
   content: string;
+  display?: string; // Shown in the chat instead of `content` (a study-mode button's label)
   sources?: Source[];
   weakMatches?: boolean; // No passage reached the minimum relevance: sources are the closest ones
 }

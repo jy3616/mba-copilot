@@ -3,7 +3,9 @@
 import {
   ChevronDown,
   ChevronRight,
+  Download,
   FileText,
+  GraduationCap,
   FolderUp,
   Menu,
   MessageSquarePlus,
@@ -32,6 +34,13 @@ import type {
 } from './types';
 import { DEFAULT_SETTINGS } from './types';
 import { summarizeUploads } from '@/lib/upload-summary';
+import {
+  conversationToMarkdown,
+  exportFilename,
+  QUIZ_MODE,
+  STUDY_MODES,
+  type StudyMode,
+} from '@/lib/study-tools';
 import {
   DESELECTED_KEY,
   deselectedOf,
@@ -251,15 +260,42 @@ export default function Home() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim() || isLoading) return;
+    if (!input.trim()) return;
+    await sendMessage(input.trim(), undefined, () => setInput(''));
+  };
+
+  // A study-mode button: sends its full prompt, but the chat shows only the button's label.
+  const runStudyMode = (mode: StudyMode) => {
+    void sendMessage(mode.prompt, mode.label);
+  };
+
+  // Download the conversation, with each answer's sources, as a Markdown file.
+  const saveConversation = () => {
+    const now = new Date();
+    const blob = new Blob([conversationToMarkdown(messages, now)], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = exportFilename(now);
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Send a message; `onAccepted` runs as soon as it's accepted (not when busy, or when the
+  // document list hasn't loaded yet).
+  const sendMessage = async (
+    userMessage: string,
+    display?: string,
+    onAccepted?: () => void,
+  ): Promise<void> => {
+    if (isLoading) return;
     // undefined searches every document, [] none, and null means the document list
     // hasn't loaded, so the ticks can't be honoured yet (see lib/selection.ts).
     const scope = retrievalScope(selectedDocIds, documents.map((d) => d.id), documentsLoaded);
     if (scope === null) return;
 
-    const userMessage = input.trim();
-    setInput('');
-    setMessages((prev) => [...prev, { role: 'user', content: userMessage }]);
+    onAccepted?.();
+    setMessages((prev) => [...prev, { role: 'user', content: userMessage, display }]);
     setIsLoading(true);
     setError(null);
 
@@ -899,6 +935,15 @@ export default function Home() {
                 )}
               </div>
             </div>
+            {messages.length > 0 && (
+              <button
+                onClick={saveConversation}
+                className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
+                title="Save conversation (Markdown)"
+              >
+                <Download className="w-5 h-5 text-slate-600" />
+              </button>
+            )}
             <button
               onClick={handleNewChat}
               className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
@@ -958,7 +1003,7 @@ export default function Home() {
                           msg.role === 'user' ? 'text-white' : 'text-slate-700'
                         }`}
                       >
-                        <ReactMarkdown>{msg.content}</ReactMarkdown>
+                        <ReactMarkdown>{msg.display ?? msg.content}</ReactMarkdown>
                       </div>
                       {msg.sources && msg.sources.length > 0 && (
                         <div className="mt-4 pt-4 border-t border-slate-200">
@@ -1030,6 +1075,26 @@ export default function Home() {
 
           {/* Input */}
           <div className="border-t border-slate-200 bg-white p-4">
+            {/* Study tools: each sends a ready-made request about the ticked documents */}
+            <div className="max-w-3xl mx-auto mb-3 flex flex-wrap gap-2">
+              {[QUIZ_MODE, ...STUDY_MODES].map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => runStudyMode(mode)}
+                  disabled={isLoading || !documentsLoaded || documents.length === 0 || searchScope === 'no documents'}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-full border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                    mode.id === QUIZ_MODE.id
+                      ? 'bg-columbia-600 text-white border-columbia-600 hover:bg-columbia-700'
+                      : 'bg-white text-slate-600 border-slate-300 hover:border-columbia-400 hover:bg-columbia-50'
+                  }`}
+                  title={`${mode.label}: uses ${searchScope}`}
+                >
+                  {mode.id === QUIZ_MODE.id && <GraduationCap className="w-3.5 h-3.5" />}
+                  {mode.label}
+                </button>
+              ))}
+            </div>
             <form onSubmit={handleSubmit} className="max-w-3xl mx-auto flex gap-3">
               <input
                 type="text"
